@@ -1,11 +1,18 @@
 from aiogram import F, Router
 from aiogram.types import Message, CallbackQuery
 from aiogram.filters import CommandStart, Command
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
 
 from src.keyboards import reply_buttons, inline_buttons
+from src.questions import QUSTIONS
 
 
 router = Router()
+
+
+class Quiz(StatesGroup):
+    waiting_answer = State()
 
 
 @router.message(CommandStart())
@@ -25,12 +32,38 @@ async def cmd_help(message: Message):
         reply_markup=inline_buttons
     )
 
+# FSM
+# Старт викторины по инлайн кнопке
 
 @router.callback_query(F.data == "start_quiz")
-async def quiz_start(callback: CallbackQuery):
+async def quiz_start(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Начинаем игру!!!", show_alert=True)
-    await callback.message.answer("Старт!!!")
+    await state.update_data(index=0, score=0)   # сохраняю прогресс
+    await state.set_state(Quiz.waiting_answer)  # присвоение состояние
+    await callback.message.answer(f"Вопрос 1: {QUSTIONS[0]['q']}")
 
+
+@router.message(Quiz.waiting_answer)
+async def handle_message(message: Message, state: FSMContext):
+    data = await state.get_data()
+    index = data["index"]
+    score = data["score"]
+
+    if message.text.lower() == QUSTIONS[index]['a']:
+        score += 1
+        await message.answer('Правильно! +1')
+    else:
+        await message.answer(f"Неверно. Правильный ответ: {QUSTIONS[index]['a']}")
+
+    index += 1
+    if index >= len(QUSTIONS):
+        await message.answer(f"Конец! Счет: {score}/{len(QUSTIONS)}")
+        await state.clear()
+    else:
+        await state.update_data(index=index, score=score)
+        await message.answer(f"Вопрос {index + 1}: {QUSTIONS[index]['q']}")
+
+    
 
 @router.message(F.text.lower() == 'группа')
 async def cmd_group(message: Message):
