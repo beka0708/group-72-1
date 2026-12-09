@@ -5,6 +5,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 
 from src.keyboards import reply_buttons, inline_buttons
+from db.users import create_user
 from src.questions import QUSTIONS
 
 
@@ -17,8 +18,12 @@ class Quiz(StatesGroup):
 
 @router.message(CommandStart())
 async def cmd_start(message: Message):
+    user = create_user(
+        telegram_id=message.from_user.id,
+        username=message.from_user.full_name
+    )
     await message.answer(
-        f"Привет, {message.from_user.full_name}! Я твой бот.",
+        f"Привет, {message.from_user.full_name}!\nЯ твой бот. Вот такой ответ от БД: {user}",
         reply_markup=reply_buttons
     )
     print(f"команду старт вызвал пользователь {message.from_user.full_name}")
@@ -34,7 +39,6 @@ async def cmd_help(message: Message):
 
 # FSM
 # Старт викторины по инлайн кнопке
-
 @router.callback_query(F.data == "start_quiz")
 async def quiz_start(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Начинаем игру!!!", show_alert=True)
