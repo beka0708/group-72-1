@@ -5,8 +5,9 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 
 from src.keyboards import reply_buttons, inline_buttons
-from db.users import create_user
-from src.questions import QUSTIONS
+from db.users import create_user, get_user
+from db.results import get_score, save_result
+from db.questions import get_all_questions
 
 
 router = Router()
@@ -37,14 +38,29 @@ async def cmd_help(message: Message):
         reply_markup=inline_buttons
     )
 
+@router.message(Command('score'))
+async def cmd_score(message: Message):
+    user = get_user(telegram_id=message.from_user.id)
+    if not user:
+        await message.answer("Сначала напиши команду /start")
+    data = get_score(user_id=user["id"])
+    await message.answer(f"Твой счет: {data["correct"]}/{data["total"]}")
+
+
 # FSM
 # Старт викторины по инлайн кнопке
 @router.callback_query(F.data == "start_quiz")
 async def quiz_start(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Начинаем игру!!!", show_alert=True)
-    await state.update_data(index=0, score=0)   # сохраняю прогресс
+    questions = get_all_questions()     # тянем из БД
+    
+    if not questions:
+        await callback.message.answer("Вопросов нет в БД")
+        return
+    
+    await state.update_data(index=0, score=0, questions=questions)   # сохраняю прогресс
     await state.set_state(Quiz.waiting_answer)  # присвоение состояние
-    await callback.message.answer(f"Вопрос 1: {QUSTIONS[0]['q']}")
+    await callback.message.answer(f"Вопрос 1: {questions[0]["question_text"]}")
 
 
 @router.message(Quiz.waiting_answer)
@@ -52,20 +68,30 @@ async def handle_message(message: Message, state: FSMContext):
     data = await state.get_data()
     index = data["index"]
     score = data["score"]
+    questions = data["questions"]
+    user = get_user(telegram_id=message.from_user.id)
+    q = questions[index]
 
-    if message.text.lower() == QUSTIONS[index]['a']:
+    is_correct = message.text.lower() == q["correct_answer"]
+    save_result(
+        user_id=user["id"],
+        question_id=q['id'],
+        is_correct=is_correct
+        )
+
+    if is_correct:
         score += 1
         await message.answer('Правильно! +1')
     else:
-        await message.answer(f"Неверно. Правильный ответ: {QUSTIONS[index]['a']}")
+        await message.answer(f"Неверно. Правильный ответ: {q["correct_answer"]}")
 
     index += 1
-    if index >= len(QUSTIONS):
-        await message.answer(f"Конец! Счет: {score}/{len(QUSTIONS)}")
+    if index >= len(questions):
+        await message.answer(f"Конец! Счет: {score}/{len(questions)}")
         await state.clear()
     else:
         await state.update_data(index=index, score=score)
-        await message.answer(f"Вопрос {index + 1}: {QUSTIONS[index]['q']}")
+        await message.answer(f"Вопрос {index + 1}: {questions[index]["question_text"]}")
 
     
 
